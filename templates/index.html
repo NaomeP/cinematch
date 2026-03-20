@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CineMatch — Movie Recommender</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0a0a0f;
+    --surface:  #12121a;
+    --card:     #1a1a28;
+    --accent:   #e8c84a;
+    --accent2:  #e84a6e;
+    --text:     #e8e8f0;
+    --muted:    #7070a0;
+    --border:   rgba(232,200,74,.12);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grain overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    background-size: 200px;
+    opacity: .45;
+  }
+
+  /* ── Header film strip ── */
+  .strip {
+    width: 100%; height: 4px;
+    background: repeating-linear-gradient(90deg, var(--accent) 0 20px, transparent 20px 28px);
+  }
+
+  /* ── Hero ── */
+  header {
+    position: relative; z-index: 1;
+    padding: 3.5rem 2rem 2rem;
+    text-align: center;
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(3.5rem, 10vw, 7rem);
+    letter-spacing: .06em;
+    line-height: 1;
+    background: linear-gradient(135deg, var(--accent) 0%, #fff 55%, var(--accent2) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .tagline {
+    font-size: .95rem;
+    color: var(--muted);
+    letter-spacing: .25em;
+    text-transform: uppercase;
+    margin-top: .4rem;
+  }
+
+  /* ── Search area ── */
+  .search-wrap {
+    position: relative; z-index: 1;
+    max-width: 680px; margin: 2.5rem auto 0;
+    padding: 0 1.5rem;
+  }
+
+  .search-box {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    transition: border-color .25s;
+  }
+  .search-box:focus-within { border-color: var(--accent); }
+
+  #search-input {
+    flex: 1;
+    background: transparent;
+    border: none; outline: none;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 1.05rem;
+    padding: 1rem 1.25rem;
+  }
+  #search-input::placeholder { color: var(--muted); }
+
+  #search-btn {
+    background: var(--accent);
+    color: #0a0a0f;
+    border: none; cursor: pointer;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.05rem;
+    letter-spacing: .1em;
+    padding: 0 1.8rem;
+    transition: background .2s;
+  }
+  #search-btn:hover { background: #f5d96a; }
+  #search-btn:disabled { opacity: .45; cursor: default; }
+
+  /* autocomplete */
+  #autocomplete {
+    position: absolute; top: calc(100% + 4px); left: 1.5rem; right: 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    max-height: 240px; overflow-y: auto;
+    z-index: 99;
+  }
+  .ac-item {
+    padding: .7rem 1.2rem;
+    cursor: pointer;
+    font-size: .9rem;
+    transition: background .15s;
+  }
+  .ac-item:hover { background: var(--card); color: var(--accent); }
+  .ac-item.hidden { display: none; }
+
+  /* ── Status messages ── */
+  #status {
+    max-width: 680px; margin: 1rem auto 0;
+    padding: 0 1.5rem;
+    font-size: .9rem;
+    min-height: 1.4rem;
+  }
+  .warn  { color: var(--accent); }
+  .error { color: var(--accent2); }
+
+  /* ── Results grid ── */
+  #results-section {
+    position: relative; z-index: 1;
+    max-width: 1200px; margin: 3rem auto 5rem;
+    padding: 0 1.5rem;
+    opacity: 0; transform: translateY(20px);
+    transition: opacity .4s ease, transform .4s ease;
+  }
+  #results-section.visible { opacity: 1; transform: none; }
+
+  .section-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.5rem;
+    letter-spacing: .15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 1.5rem;
+    padding-bottom: .6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-title span { color: var(--accent); }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 1.2rem;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.4rem;
+    cursor: pointer;
+    transition: transform .2s, border-color .2s, box-shadow .2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; width: 3px; height: 100%;
+    background: var(--accent);
+    transform: scaleY(0); transform-origin: bottom;
+    transition: transform .25s ease;
+  }
+  .card:hover { transform: translateY(-4px); border-color: rgba(232,200,74,.3); box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+  .card:hover::before { transform: scaleY(1); }
+
+  .card-rank {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: .85rem;
+    letter-spacing: .2em;
+    color: var(--accent);
+    margin-bottom: .5rem;
+  }
+
+  .card-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.25rem;
+    letter-spacing: .04em;
+    line-height: 1.2;
+    margin-bottom: .4rem;
+  }
+
+  .card-tagline {
+    font-size: .8rem;
+    font-style: italic;
+    color: var(--muted);
+    margin-bottom: .9rem;
+    line-height: 1.4;
+  }
+
+  .card-meta { font-size: .78rem; color: var(--muted); line-height: 1.7; }
+  .card-meta strong { color: var(--text); font-weight: 500; }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .9rem; }
+  .pill {
+    background: rgba(232,200,74,.08);
+    border: 1px solid rgba(232,200,74,.2);
+    color: var(--accent);
+    font-size: .7rem;
+    letter-spacing: .08em;
+    padding: .2rem .65rem;
+    border-radius: 20px;
+    text-transform: uppercase;
+  }
+
+  .score-bar-wrap { margin-top: 1rem; }
+  .score-label { font-size: .7rem; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; margin-bottom: .3rem; }
+  .score-bar { height: 3px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+  .score-fill { height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); border-radius: 2px; transition: width .6s ease .1s; }
+
+  /* ── Loader ── */
+  #loader {
+    display: none;
+    justify-content: center; align-items: center;
+    height: 120px;
+    position: relative; z-index: 1;
+  }
+  #loader .reel {
+    width: 40px; height: 40px;
+    border: 3px solid rgba(232,200,74,.15);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Empty state ── */
+  #empty {
+    display: none;
+    text-align: center; padding: 4rem 1rem;
+    position: relative; z-index: 1;
+  }
+  #empty .big { font-family: 'Bebas Neue', sans-serif; font-size: 3rem; color: var(--muted); }
+  #empty p { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
+
+  /* ── Footer ── */
+  footer {
+    position: relative; z-index: 1;
+    text-align: center; padding: 1.5rem;
+    font-size: .75rem; color: var(--muted);
+    border-top: 1px solid var(--border);
+  }
+
+  @media (max-width: 480px) {
+    .logo { font-size: 3.5rem; }
+    .cards-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="strip"></div>
+
+<header>
+  <div class="logo">CineMatch</div>
+  <div class="tagline">AI-powered movie recommendations</div>
+</header>
+
+<div class="search-wrap">
+  <div class="search-box">
+    <input id="search-input" type="text" placeholder="Enter a movie title…" autocomplete="off"/>
+    <button id="search-btn">Find Movies</button>
+  </div>
+  <div id="autocomplete"></div>
+</div>
+
+<div id="status"></div>
+
+<div id="loader"><div class="reel"></div></div>
+
+<div id="empty">
+  <div class="big">🎬</div>
+  <p>No results found. Try a different title.</p>
+</div>
+
+<section id="results-section">
+  <div class="section-title">Recommended for <span id="matched-title">—</span></div>
+  <div id="cards-grid" class="cards-grid"></div>
+</section>
+
+<footer>CineMatch &nbsp;·&nbsp; TF-IDF + Cosine Similarity &nbsp;·&nbsp; Built with Flask &amp; scikit-learn</footer>
+
+<script>
+// ── Autocomplete ─────────────────────────────
+let allTitles = [];
+const acEl = document.getElementById('autocomplete');
+const inputEl = document.getElementById('search-input');
+
+async function loadTitles() {
+  try {
+    const res = await fetch('/titles');
+    allTitles = await res.json();
+  } catch {}
+}
+loadTitles();
+
+inputEl.addEventListener('input', () => {
+  const q = inputEl.value.trim().toLowerCase();
+  acEl.innerHTML = '';
+  if (q.length < 2) return;
+  const matches = allTitles.filter(t => t.toLowerCase().includes(q)).slice(0, 8);
+  matches.forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'ac-item';
+    div.textContent = m;
+    div.addEventListener('click', () => {
+      inputEl.value = m;
+      acEl.innerHTML = '';
+      doSearch();
+    });
+    acEl.appendChild(div);
+  });
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrap')) acEl.innerHTML = '';
+});
+
+// ── Search ───────────────────────────────────
+const btn = document.getElementById('search-btn');
+const status = document.getElementById('status');
+const resultsSection = document.getElementById('results-section');
+const cardsGrid = document.getElementById('cards-grid');
+const loader = document.getElementById('loader');
+const emptyEl = document.getElementById('empty');
+const matchedTitleEl = document.getElementById('matched-title');
+
+btn.addEventListener('click', doSearch);
+inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+async function doSearch() {
+  const title = inputEl.value.trim();
+  if (!title) return;
+
+  acEl.innerHTML = '';
+  setLoading(true);
+  status.textContent = '';
+  resultsSection.classList.remove('visible');
+  cardsGrid.innerHTML = '';
+  emptyEl.style.display = 'none';
+
+  try {
+    const res = await fetch('/recommend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, top_n: 8 }),
+    });
+    const data = await res.json();
+    setLoading(false);
+
+    if (data.error) {
+      status.innerHTML = `<span class="error">${data.error}</span>`;
+      return;
+    }
+
+    if (data.warning) {
+      status.innerHTML = `<span class="warn">⚡ ${data.warning}</span>`;
+    }
+
+    if (!data.suggestions || data.suggestions.length === 0) {
+      emptyEl.style.display = 'block';
+      return;
+    }
+
+    matchedTitleEl.textContent = data.matched_title;
+    renderCards(data.suggestions);
+    resultsSection.classList.add('visible');
+
+  } catch (err) {
+    setLoading(false);
+    status.innerHTML = `<span class="error">Something went wrong. Please try again.</span>`;
+  }
+}
+
+function setLoading(on) {
+  loader.style.display = on ? 'flex' : 'none';
+  btn.disabled = on;
+}
+
+function renderCards(movies) {
+  cardsGrid.innerHTML = '';
+  movies.forEach((m, i) => {
+    const genres = m.genre.split(' ').filter(Boolean);
+    const pct = Math.round(m.score * 100);
+
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.animationDelay = `${i * 50}ms`;
+    card.innerHTML = `
+      <div class="card-rank">Match #${i + 1}</div>
+      <div class="card-title">${escHtml(m.title)}</div>
+      <div class="card-tagline">${escHtml(m.tagline) || '&nbsp;'}</div>
+      <div class="pill-row">${genres.slice(0,3).map(g => `<span class="pill">${escHtml(g)}</span>`).join('')}</div>
+      <div class="card-meta">
+        <div><strong>Director</strong>&nbsp;&nbsp;${escHtml(m.director)}</div>
+        <div><strong>Cast</strong>&nbsp;&nbsp;${escHtml(m.cast.split(' ').slice(0,4).join(', '))}</div>
+      </div>
+      <div class="score-bar-wrap">
+        <div class="score-label">Similarity &nbsp; ${pct}%</div>
+        <div class="score-bar"><div class="score-fill" style="width:0%"></div></div>
+      </div>`;
+
+    cardsGrid.appendChild(card);
+
+    // Animate bar after paint
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        card.querySelector('.score-fill').style.width = pct + '%';
+      });
+    });
+
+    // Click to search for this movie
+    card.addEventListener('click', () => {
+      inputEl.value = m.title;
+      doSearch();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+}
+
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str ?? '';
+  return div.innerHTML;
+}
+</script>
+</body>
+</html>
